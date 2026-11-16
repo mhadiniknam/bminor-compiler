@@ -1,0 +1,13 @@
+// Recursive factorial in B-Minor
+factorial: function integer ( n: integer ) = {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+main: function integer () = {
+    result: integer = factorial(5);
+    print "factorial(5) = ", result, "\n";
+    return 0;
+}

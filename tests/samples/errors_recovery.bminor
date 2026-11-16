@@ -1,0 +1,13 @@
+/* Sample B-Minor program with lexical and syntactic errors
+   to demonstrate error recovery and red-underline highlighting. */
+x: integer = @;
+y: integer = 42;
+
+main: function integer () = {
+    a: integer = ;
+    b: integer = 100;
+    if (b > 0 {
+        return b;
+    }
+    return y;
+}
