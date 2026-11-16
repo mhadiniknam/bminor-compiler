@@ -1,0 +1,63 @@
+(* Complete EBNF Grammar for B-Minor (LL-compatible, left-recursion free) *)
+
+program         = { declaration } , EOF ;
+
+declaration     = IDENT , ":" , ( func_decl | var_decl ) ;
+
+var_decl        = type , [ "=" , expr ] , ";" ;
+
+func_decl       = "function" , type , "(" , [ param_list ] , ")" ,
+                  ( "=" , block_stmt | ";" ) ;
+
+param_list      = param , { "," , param } ;
+param           = IDENT , ":" , type ;
+
+type            = "integer"
+                | "boolean"
+                | "char"
+                | "string"
+                | "void"
+                | "array" , "[" , [ expr ] , "]" , type ;
+
+statement       = block_stmt
+                | if_stmt
+                | for_stmt
+                | while_stmt
+                | return_stmt
+                | print_stmt
+                | declaration          (* local variable declaration: IDENT ":" ... *)
+                | ";"                  (* empty statement *)
+                | expr_stmt ;
+
+block_stmt      = "{" , { statement } , "}" ;
+if_stmt         = "if" , "(" , expr , ")" , statement , [ "else" , statement ] ;
+for_stmt        = "for" , "(" , [ expr ] , ";" , [ expr ] , ";" , [ expr ] , ")" , statement ;
+while_stmt      = "while" , "(" , expr , ")" , statement ;
+return_stmt     = "return" , [ expr ] , ";" ;
+print_stmt      = "print" , [ arg_list ] , ";" ;
+expr_stmt       = expr , ";" ;
+
+(* Expressions in increasing order of precedence (left-recursion eliminated) *)
+expr            = assignment ;
+assignment      = logical_or , [ "=" , assignment ] ;
+logical_or      = logical_and , { "||" , logical_and } ;
+logical_and     = eq_rel , { "&&" , eq_rel } ;
+eq_rel          = additive , { ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) , additive } ;
+additive        = multiplicative , { ( "+" | "-" ) , multiplicative } ;
+multiplicative  = exponent , { ( "*" | "/" | "%" ) , exponent } ;
+exponent        = unary , [ "^" , exponent ] ;
+unary           = ( "-" | "!" ) , unary
+                | postfix ;
+postfix         = primary , { "(" , [ arg_list ] , ")"
+                            | "[" , expr , "]"
+                            | "++"
+                            | "--" } ;
+primary         = INT_LITERAL
+                | BOOL_LITERAL
+                | CHAR_LITERAL
+                | STRING_LITERAL
+                | IDENT
+                | "(" , expr , ")"
+                | "{" , [ arg_list ] , "}" ;
+
+arg_list        = expr , { "," , expr } ;
