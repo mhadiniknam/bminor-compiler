@@ -1,0 +1,14 @@
+# Build artifacts
+*.o
+bminor_ide
+bminor_tests
+build/
+phase1_submission.zip
+
+# Generated sample outputs
+*.html
+
+# OS / Editor files
+.DS_Store
+.vscode/
+.idea/
