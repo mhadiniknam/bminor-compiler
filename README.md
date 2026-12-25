@@ -1,9 +1,11 @@
-# B-Minor Compiler Front-End & AST Syntax Highlighter (Phase 1)
+# B-Minor Compiler Front-End, Semantic Analyzer & IntelliSense (Phases 1 & 2)
 
-C++17 implementation of Phase 1 of the Compiler Design course project:
+C++17 implementation of Phases 1 & 2 of the Compiler Design course project:
 - **Lexical Analyzer (`bminor::Lexer`)**: Hand-crafted DFA-based scanner with Maximal Munch, Keyword-before-Identifier priority, trivia preservation, and non-fatal error recovery.
-- **Recursive-Descent Parser (`bminor::Parser`)**: Top-down LL parser for B-Minor with Panic-Mode Error Recovery and AST construction (`SourceLocation` + nullable `TypeInfo` annotation slot on every node).
-- **AST-Level Syntax Highlighter (`bminor::SyntaxHighlighter`)**: Context-sensitive highlighting driven by the AST (distinguishing function declarations/calls from variable identifiers and marking lexical/syntactic errors) with **ANSI Terminal** and standalone **HTML/CSS** outputs.
+- **Recursive-Descent Parser (`bminor::Parser`)**: Top-down LL parser for B-Minor with Panic-Mode Error Recovery and AST construction (`SourceLocation` + `TypeInfo` annotation slot on every node).
+- **Symbol Table & Semantic Analyzer (`bminor::SymbolTable`, `bminor::SemanticAnalyzer`)**: Two-pass hierarchical scope resolution (Global → Function → Block), forward function prototypes, shadowing & initialization checks, strict B-Minor type checking, and structured diagnostics (`error`/`warning`/`info` with JSON export).
+- **IntelliSense Engine (`bminor::IntelliSenseEngine`)**: Context-aware code completion (scope filtering, prefix/fuzzy ranking, argument expected-type ranking, type positions) and symbol hover information.
+- **AST-Level Syntax Highlighter (`bminor::SyntaxHighlighter`)**: Context-sensitive highlighting driven by the AST with **ANSI Terminal** and standalone **HTML/CSS** outputs.
 
 ## Build & Test
 
@@ -29,16 +31,20 @@ ctest --test-dir build --output-on-failure
 ./bminor_ide tests/samples/factorial.bminor
 
 # Standalone HTML/CSS output
-./bminor_ide tests/samples/factorial.bminor --format html -o factorial.html
+./bminor_ide tests/samples/factorial.bminor --html -o factorial.html
 
-# Inspect tokens and AST
-./bminor_ide tests/samples/factorial.bminor --dump-tokens --dump-ast
+# Inspect tokens, type-annotated AST, and hierarchical symbol table
+./bminor_ide tests/samples/semantic_demo.bminor --tokens --ast --symbols
 
-# Error recovery demo
-./bminor_ide tests/samples/errors_recovery.bminor
+# Context-aware IntelliSense completion and hover at line:col
+./bminor_ide tests/samples/semantic_demo.bminor --complete 8:34 --hover 8:27 --no-highlight
+
+# Machine-readable JSON diagnostics (lexical, syntax, semantic)
+./bminor_ide tests/samples/errors_recovery.bminor --diagnostics-json --no-highlight
 ```
 
 ## Documentation
 - [Lexical Rules & Regular Expressions](docs/lexical_rules.md)
 - [B-Minor EBNF Grammar](docs/grammar.ebnf)
 - [Grammar, Parsing Strategy & AST Design](docs/grammar_and_design.md)
+- [Semantic Analysis, Type System & IntelliSense](docs/semantic_and_intellisense.md)
