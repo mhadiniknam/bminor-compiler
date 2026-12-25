@@ -1,8 +1,10 @@
 #include "bminor/ast.hpp"
 #include "bminor/common.hpp"
 #include "bminor/highlighter.hpp"
+#include "bminor/intellisense.hpp"
 #include "bminor/lexer.hpp"
 #include "bminor/parser.hpp"
+#include "bminor/semantic_analyzer.hpp"
 #include <cassert>
 #include <iostream>
 #include <sstream>
@@ -188,6 +190,261 @@ void testAstLevelSyntaxHighlighting() {
     assert(ansi.find("\x1b[1;34mreturn\x1b[0m") != std::string::npos);
 }
 
+void testPhase2SymbolTableAndTwoPassForwardRefs() {
+    std::string src =
+        "g: integer = 10;\n"
+        "square: function integer (n: integer);\n"
+        "main: function integer () = {\n"
+        "    x: integer = square(g);\n"
+        "    return x;\n"
+        "}\n"
+        "square: function integer (n: integer) = {\n"
+        "    return n * n;\n"
+        "}\n";
+
+    bminor::DiagnosticEngine diag;
+    bminor::Lexer lexer(src, "two_pass.bminor", diag);
+    auto parserTokens = bminor::Lexer::filterTrivia(lexer.tokenizeAll());
+    bminor::Parser parser(parserTokens, diag);
+    auto program = parser.parseProgram();
+
+    bminor::SemanticAnalyzer sem(diag);
+    sem.analyze(program.get());
+
+    assert(!diag.hasErrors());
+    assert(diag.diagnostics().empty());
+
+    const auto* gSym = sem.symbolTable().globalScope()->lookupLocal("g");
+    assert(gSym != nullptr);
+    assert(gSym->kind == bminor::SymbolKind::Variable);
+    assert(gSym->type.kind == bminor::TypeInfo::Kind::Integer);
+    assert(gSym->isInitialized && gSym->isUsed);
+    assert(gSym->references.size() == 1);
+
+    const auto* sqSym = sem.symbolTable().globalScope()->lookupLocal("square");
+    assert(sqSym != nullptr);
+    assert(sqSym->kind == bminor::SymbolKind::Function);
+    assert(sqSym->hasDefinition);
+    assert(sqSym->references.size() == 1);
+    assert(sqSym->signatureString() == "(integer) -> integer");
+
+    // Prototype mismatch must produce an error
+    std::string badProto =
+        "f: function integer (a: integer);\n"
+        "f: function boolean (a: integer) = { return true; }\n";
+    bminor::DiagnosticEngine badDiag;
+    bminor::Lexer badLex(badProto, "badproto.bminor", badDiag);
+    bminor::Parser badParse(bminor::Lexer::filterTrivia(badLex.tokenizeAll()), badDiag);
+    auto badProg = badParse.parseProgram();
+    bminor::SemanticAnalyzer badSem(badDiag);
+    badSem.analyze(badProg.get());
+    assert(badDiag.hasErrors());
+}
+
+void testPhase2ScopeResolutionAndShadowing() {
+    std::string src =
+        "x: integer = 10;\n"
+        "main: function integer () = {\n"
+        "    x: integer = 20;\n"
+        "    y: integer;\n"
+        "    z: integer;\n"
+        "    if (x > 0) {\n"
+        "        print x, y;\n"
+        "    }\n"
+        "    x: integer = 30;\n"
+        "    return missing_var;\n"
+        "}\n";
+
+    bminor::DiagnosticEngine diag;
+    bminor::Lexer lexer(src, "scope.bminor", diag);
+    bminor::Parser parser(bminor::Lexer::filterTrivia(lexer.tokenizeAll()), diag);
+    auto program = parser.parseProgram();
+
+    bminor::SemanticAnalyzer sem(diag);
+    sem.analyze(program.get());
+
+    bool hasShadowWarning = false;
+    bool hasUninitWarning = false;
+    bool hasUnusedInfo = false;
+    bool hasDupError = false;
+    bool hasUndefError = false;
+
+    for (const auto& d : diag.diagnostics()) {
+        if (d.errorClass == "Variable shadows outer declaration" &&
+            d.severity == bminor::DiagnosticSeverity::Warning) {
+            hasShadowWarning = true;
+        } else if (d.errorClass == "Use before initialization" &&
+                   d.severity == bminor::DiagnosticSeverity::Warning) {
+            hasUninitWarning = true;
+        } else if (d.errorClass == "Unused variable" &&
+                   d.severity == bminor::DiagnosticSeverity::Info) {
+            hasUnusedInfo = true;
+        } else if (d.errorClass == "Duplicate declaration" &&
+                   d.severity == bminor::DiagnosticSeverity::Error) {
+            hasDupError = true;
+        } else if (d.errorClass == "Undefined symbol" &&
+                   d.severity == bminor::DiagnosticSeverity::Error) {
+            hasUndefError = true;
+        }
+    }
+
+    assert(hasShadowWarning);
+    assert(hasUninitWarning);
+    assert(hasUnusedInfo);
+    assert(hasDupError);
+    assert(hasUndefError);
+}
+
+void testPhase2StrictTypeChecking() {
+    // Valid B-Minor equality on boolean/char/string and array indexing
+    std::string validSrc =
+        "arr: array [3] integer = {1, 2, 3};\n"
+        "check: function boolean (a: boolean, b: boolean) = {\n"
+        "    if (a == b && 'x' != 'y' && \"hi\" == \"hi\") {\n"
+        "        return arr[0] < arr[1];\n"
+        "    }\n"
+        "    return false;\n"
+        "}\n";
+    bminor::DiagnosticEngine validDiag;
+    bminor::Lexer vLex(validSrc, "valid_types.bminor", validDiag);
+    bminor::Parser vParse(bminor::Lexer::filterTrivia(vLex.tokenizeAll()), validDiag);
+    auto vProg = vParse.parseProgram();
+    bminor::SemanticAnalyzer vSem(validDiag);
+    vSem.analyze(vProg.get());
+    assert(!validDiag.hasErrors());
+
+    // Invalid strict-typing examples (no implicit conversions)
+    std::string badSrc =
+        "foo: function integer (c: char) = {\n"
+        "    x: integer = \"hi\";\n"
+        "    y: integer = true;\n"
+        "    b: boolean = 'a' < 'b';\n"
+        "    if (x) { return false; }\n"
+        "    return foo(65);\n"
+        "}\n"
+        "bar: function void () = {\n"
+        "    return 1;\n"
+        "}\n";
+    bminor::DiagnosticEngine badDiag;
+    bminor::Lexer bLex(badSrc, "bad_types.bminor", badDiag);
+    bminor::Parser bParse(bminor::Lexer::filterTrivia(bLex.tokenizeAll()), badDiag);
+    auto bProg = bParse.parseProgram();
+    bminor::SemanticAnalyzer bSem(badDiag);
+    bSem.analyze(bProg.get());
+
+    assert(badDiag.hasErrors());
+    int semanticErrors = 0;
+    for (const auto& d : badDiag.diagnostics()) {
+        if (d.phase == "semantic" && d.severity == bminor::DiagnosticSeverity::Error) {
+            ++semanticErrors;
+        }
+    }
+    assert(semanticErrors >= 6);
+}
+
+void testPhase2IntelliSenseCompletionAndHover() {
+    std::string src =
+        "global_num: integer = 100;\n"
+        "add: function integer (a: integer, s: string) = {\n"
+        "    result: integer = a + global_num;\n"
+        "    if (result > 0) {\n"
+        "        inner_flag: boolean = true;\n"
+        "        print inner_flag;\n"
+        "    }\n"
+        "    res\n"
+        "    return result;\n"
+        "}\n"
+        "caller: function integer () = {\n"
+        "    num_arg: integer = 5;\n"
+        "    str_arg: string = \"ok\";\n"
+        "    v: integer = add(num_arg, str_arg);\n"
+        "    return add(num_arg, );\n"
+        "}\n";
+
+    bminor::DiagnosticEngine diag;
+    bminor::Lexer lexer(src, "intellisense.bminor", diag);
+    auto allTokens = lexer.tokenizeAll();
+    bminor::Parser parser(bminor::Lexer::filterTrivia(allTokens), diag);
+    auto program = parser.parseProgram();
+
+    bminor::SemanticAnalyzer sem(diag);
+    sem.analyze(program.get());
+
+    bminor::IntelliSenseEngine engine(allTokens, sem.symbolTable());
+
+    // 1. Prefix completion inside `add` at line 8, col 8 (`    res|`):
+    //    should suggest `result`, NOT `inner_flag` (out of scope!) and NOT `num_arg`.
+    auto compPrefix = engine.completeAt(8, 8);
+    assert(compPrefix.prefix == "res");
+    bool sawResult = false;
+    bool sawInnerFlag = false;
+    for (const auto& item : compPrefix.items) {
+        if (item.label == "result") sawResult = true;
+        if (item.label == "inner_flag") sawInnerFlag = true;
+    }
+    assert(sawResult && !sawInnerFlag);
+
+    // 2. Function argument expected-type ranking at line 15, col 25 (`return add(num_arg, |);`):
+    auto compArg = engine.completeAt(15, 25);
+    assert(compArg.contextKind == bminor::CompletionContextKind::FunctionArgument);
+    assert(compArg.activeFunction.has_value() && *compArg.activeFunction == "add");
+    assert(compArg.expectedType.has_value() && *compArg.expectedType == "string");
+    assert(!compArg.items.empty());
+    assert(compArg.items[0].label == "str_arg" && compArg.items[0].matchesExpectedType);
+
+    // 3. Hover on `add` call at line 14, col 20 (`    v: integer = add(num_arg, str_arg);`):
+    auto hoverAdd = engine.hoverAt(14, 20);
+    assert(hoverAdd.has_value());
+    assert(hoverAdd->name == "add");
+    assert(hoverAdd->kind == "function");
+    assert(hoverAdd->signature == "function add(a: integer, s: string) -> integer");
+
+    // 4. Hover on `result` at line 9, col 12:
+    auto hoverRes = engine.hoverAt(9, 12);
+    assert(hoverRes.has_value());
+    assert(hoverRes->name == "result");
+    assert(hoverRes->type == "integer");
+    assert(hoverRes->definitionLoc.line == 3);
+
+    // 5. Type position completion (`x: |`):
+    std::string typeSrc = "main: function void () = {\n    x: \n}\n";
+    bminor::DiagnosticEngine tDiag;
+    bminor::Lexer tLex(typeSrc, "type_comp.bminor", tDiag);
+    auto tTokens = tLex.tokenizeAll();
+    bminor::Parser tParse(bminor::Lexer::filterTrivia(tTokens), tDiag);
+    auto tProg = tParse.parseProgram();
+    bminor::SemanticAnalyzer tSem(tDiag);
+    tSem.analyze(tProg.get());
+    bminor::IntelliSenseEngine tEngine(tTokens, tSem.symbolTable());
+    auto compType = tEngine.completeAt(2, 8);
+    assert(compType.contextKind == bminor::CompletionContextKind::TypePosition);
+    assert(!compType.items.empty());
+    assert(compType.items[0].kind == "type");
+}
+
+void testPhase2StructuredDiagnosticsJson() {
+    std::string src =
+        "main: function integer () = {\n"
+        "    x: integer = \"bad\";\n"
+        "    return 0;\n"
+        "}\n";
+    bminor::DiagnosticEngine diag;
+    bminor::Lexer lexer(src, "diag.bminor", diag);
+    bminor::Parser parser(bminor::Lexer::filterTrivia(lexer.tokenizeAll()), diag);
+    auto program = parser.parseProgram();
+    bminor::SemanticAnalyzer sem(diag);
+    sem.analyze(program.get());
+
+    std::ostringstream json;
+    diag.printJson(json);
+    std::string out = json.str();
+    assert(out.find("\"severity\": \"error\"") != std::string::npos);
+    assert(out.find("\"phase\": \"semantic\"") != std::string::npos);
+    assert(out.find("\"errorClass\": \"Type mismatch in assignment\"") != std::string::npos);
+    assert(out.find("\"file\": \"diag.bminor\"") != std::string::npos);
+    assert(out.find("\"length\":") != std::string::npos);
+}
+
 } // namespace
 
 int main() {
@@ -197,6 +454,11 @@ int main() {
     RUN_TEST(testParserComplexConstructs);
     RUN_TEST(testParserPanicModeRecovery);
     RUN_TEST(testAstLevelSyntaxHighlighting);
+    RUN_TEST(testPhase2SymbolTableAndTwoPassForwardRefs);
+    RUN_TEST(testPhase2ScopeResolutionAndShadowing);
+    RUN_TEST(testPhase2StrictTypeChecking);
+    RUN_TEST(testPhase2IntelliSenseCompletionAndHover);
+    RUN_TEST(testPhase2StructuredDiagnosticsJson);
 
     std::cout << "\nSummary: " << testsPassed << "/" << testsRun << " tests passed.\n";
     return (testsPassed == testsRun) ? 0 : 1;

@@ -1,0 +1,16 @@
+// Phase 2 Semantic Analysis & IntelliSense Demo
+g: integer = 10;
+square: function integer (n: integer);
+
+main: function integer () = {
+    x: integer = 20;
+    if (x > g) {
+        result: integer = square(x);
+        print result, "\n";
+    }
+    return 0;
+}
+
+square: function integer (n: integer) = {
+    return n * n;
+}
