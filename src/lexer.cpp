@@ -164,7 +164,7 @@ Token Lexer::scanBlockComment(size_t startPos, int startLine, int startCol) {
     }
 
     Token tok = makeToken(TokenType::Invalid, startPos, startLine, startCol);
-    diagnostics_.reportLexError(tok.location, "unterminated block comment");
+    diagnostics_.reportLexError(tok.location, "unterminated block comment", "Unterminated block comment");
     return tok;
 }
 
@@ -201,7 +201,7 @@ Token Lexer::scanString(size_t startPos, int startLine, int startCol) {
         if (c == '\n') {
             // Unterminated string literal before newline
             Token tok = makeToken(TokenType::Invalid, startPos, startLine, startCol);
-            diagnostics_.reportLexError(tok.location, "unterminated string literal");
+            diagnostics_.reportLexError(tok.location, "unterminated string literal", "Unterminated string literal");
             return tok;
         }
         if (c == '\\') {
@@ -215,7 +215,7 @@ Token Lexer::scanString(size_t startPos, int startLine, int startCol) {
     }
 
     Token tok = makeToken(TokenType::Invalid, startPos, startLine, startCol);
-    diagnostics_.reportLexError(tok.location, "unterminated string literal");
+    diagnostics_.reportLexError(tok.location, "unterminated string literal", "Unterminated string literal");
     return tok;
 }
 
@@ -224,14 +224,14 @@ Token Lexer::scanChar(size_t startPos, int startLine, int startCol) {
 
     if (isAtEnd() || peek() == '\n') {
         Token tok = makeToken(TokenType::Invalid, startPos, startLine, startCol);
-        diagnostics_.reportLexError(tok.location, "unterminated character literal");
+        diagnostics_.reportLexError(tok.location, "unterminated character literal", "Unterminated character literal");
         return tok;
     }
 
     if (peek() == '\'') {
         advance(); // closing '\''
         Token tok = makeToken(TokenType::Invalid, startPos, startLine, startCol);
-        diagnostics_.reportLexError(tok.location, "empty character literal");
+        diagnostics_.reportLexError(tok.location, "empty character literal", "Empty character literal");
         return tok;
     }
 
@@ -239,7 +239,7 @@ Token Lexer::scanChar(size_t startPos, int startLine, int startCol) {
         advance(); // '\'
         if (isAtEnd() || peek() == '\n') {
             Token tok = makeToken(TokenType::Invalid, startPos, startLine, startCol);
-            diagnostics_.reportLexError(tok.location, "unterminated character literal");
+            diagnostics_.reportLexError(tok.location, "unterminated character literal", "Unterminated character literal");
             return tok;
         }
         advance(); // escaped char
@@ -259,12 +259,12 @@ Token Lexer::scanChar(size_t startPos, int startLine, int startCol) {
     if (!isAtEnd() && peek() == '\'') {
         advance();
         Token tok = makeToken(TokenType::Invalid, startPos, startLine, startCol);
-        diagnostics_.reportLexError(tok.location, "multi-character character literal");
+        diagnostics_.reportLexError(tok.location, "multi-character character literal", "Invalid character literal");
         return tok;
     }
 
     Token tok = makeToken(TokenType::Invalid, startPos, startLine, startCol);
-    diagnostics_.reportLexError(tok.location, "unterminated character literal");
+    diagnostics_.reportLexError(tok.location, "unterminated character literal", "Unterminated character literal");
     return tok;
 }
 
@@ -343,7 +343,7 @@ Token Lexer::scanOperatorOrDelimiter(size_t startPos, int startLine, int startCo
     }
 
     Token tok = makeToken(TokenType::Invalid, startPos, startLine, startCol);
-    diagnostics_.reportLexError(tok.location, std::string("unexpected character '") + tok.lexeme + "'");
+    diagnostics_.reportLexError(tok.location, std::string("unexpected character '") + tok.lexeme + "'", "Unrecognized character");
     return tok;
 }
 
