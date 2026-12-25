@@ -4,6 +4,7 @@ bminor_ide
 bminor_tests
 build/
 phase1_submission.zip
+phase2_submission.zip
 
 # Generated sample outputs
 *.html

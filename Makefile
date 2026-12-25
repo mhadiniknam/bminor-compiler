@@ -1,7 +1,7 @@
 CXX      := clang++
 CXXFLAGS := -std=c++17 -Wall -Wextra -Wpedantic -Iinclude -O2
 
-CORE_SRCS := src/token.cpp src/lexer.cpp src/ast.cpp src/parser.cpp src/highlighter.cpp
+CORE_SRCS := src/token.cpp src/lexer.cpp src/ast.cpp src/parser.cpp src/symbol_table.cpp src/semantic_analyzer.cpp src/intellisense.cpp src/highlighter.cpp
 CORE_OBJS := $(CORE_SRCS:.cpp=.o)
 
 all: bminor_ide bminor_tests

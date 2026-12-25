@@ -10,6 +10,9 @@ add_library(bminor_core
     src/lexer.cpp
     src/ast.cpp
     src/parser.cpp
+    src/symbol_table.cpp
+    src/semantic_analyzer.cpp
+    src/intellisense.cpp
     src/highlighter.cpp
 )
 
