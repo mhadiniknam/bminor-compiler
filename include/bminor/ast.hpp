@@ -9,8 +9,9 @@
 
 namespace bminor {
 
-/// Placeholder for Phase 2 Semantic Analysis type information.
-/// Kept nullable (std::optional) in AST nodes during Phase 1.
+struct Symbol;
+
+/// Full B-Minor semantic type representation (primitives, arrays, functions, error).
 struct TypeInfo {
     enum class Kind {
         Integer,
@@ -20,11 +21,96 @@ struct TypeInfo {
         Void,
         Array,
         Function,
-        Unknown
+        Unknown,
+        Error
     };
 
     Kind kind = Kind::Unknown;
-    std::string displayName;
+    std::shared_ptr<TypeInfo> elementType;              // For Array
+    std::optional<long long> arraySize;                 // Optional size for Array
+    std::shared_ptr<TypeInfo> returnType;               // For Function
+    std::vector<std::shared_ptr<TypeInfo>> paramTypes;  // For Function
+
+    bool isError() const { return kind == Kind::Error || kind == Kind::Unknown; }
+    bool isNumeric() const { return kind == Kind::Integer; }
+    bool isBoolean() const { return kind == Kind::Boolean; }
+    bool isEqualityComparable() const {
+        return kind == Kind::Integer || kind == Kind::Boolean ||
+               kind == Kind::Char || kind == Kind::String;
+    }
+
+    bool equals(const TypeInfo& other) const {
+        if (kind != other.kind) return false;
+        if (kind == Kind::Array) {
+            if (!elementType || !other.elementType) return false;
+            return elementType->equals(*other.elementType);
+        }
+        if (kind == Kind::Function) {
+            if (!returnType || !other.returnType) return false;
+            if (!returnType->equals(*other.returnType)) return false;
+            if (paramTypes.size() != other.paramTypes.size()) return false;
+            for (size_t i = 0; i < paramTypes.size(); ++i) {
+                if (!paramTypes[i] || !other.paramTypes[i]) return false;
+                if (!paramTypes[i]->equals(*other.paramTypes[i])) return false;
+            }
+            return true;
+        }
+        return true;
+    }
+
+    std::string toString() const {
+        switch (kind) {
+            case Kind::Integer: return "integer";
+            case Kind::Boolean: return "boolean";
+            case Kind::Char:    return "char";
+            case Kind::String:  return "string";
+            case Kind::Void:    return "void";
+            case Kind::Unknown: return "<unknown>";
+            case Kind::Error:   return "<error>";
+            case Kind::Array:
+                return "array [" + (arraySize ? std::to_string(*arraySize) : "") + "] " +
+                       (elementType ? elementType->toString() : "<unknown>");
+            case Kind::Function: {
+                std::string s = "(";
+                for (size_t i = 0; i < paramTypes.size(); ++i) {
+                    if (i > 0) s += ", ";
+                    s += paramTypes[i] ? paramTypes[i]->toString() : "<unknown>";
+                }
+                s += ") -> " + (returnType ? returnType->toString() : "<unknown>");
+                return s;
+            }
+        }
+        return "<unknown>";
+    }
+
+    static TypeInfo makePrimitive(Kind k) {
+        TypeInfo t;
+        t.kind = k;
+        return t;
+    }
+    static TypeInfo makeInteger() { return makePrimitive(Kind::Integer); }
+    static TypeInfo makeBoolean() { return makePrimitive(Kind::Boolean); }
+    static TypeInfo makeChar()    { return makePrimitive(Kind::Char); }
+    static TypeInfo makeString()  { return makePrimitive(Kind::String); }
+    static TypeInfo makeVoid()    { return makePrimitive(Kind::Void); }
+    static TypeInfo makeUnknown() { return makePrimitive(Kind::Unknown); }
+    static TypeInfo makeError()   { return makePrimitive(Kind::Error); }
+    static TypeInfo makeArray(TypeInfo elem, std::optional<long long> size = std::nullopt) {
+        TypeInfo t;
+        t.kind = Kind::Array;
+        t.elementType = std::make_shared<TypeInfo>(std::move(elem));
+        t.arraySize = size;
+        return t;
+    }
+    static TypeInfo makeFunction(TypeInfo ret, std::vector<TypeInfo> params) {
+        TypeInfo t;
+        t.kind = Kind::Function;
+        t.returnType = std::make_shared<TypeInfo>(std::move(ret));
+        for (auto& p : params) {
+            t.paramTypes.push_back(std::make_shared<TypeInfo>(std::move(p)));
+        }
+        return t;
+    }
 };
 
 struct AstNode {
@@ -121,6 +207,7 @@ struct StringLiteralExpr : public Expr {
 
 struct IdentifierExpr : public Expr {
     std::string name;
+    Symbol* resolvedSymbol = nullptr;
 
     IdentifierExpr(SourceLocation loc, std::string ident)
         : Expr(std::move(loc)), name(std::move(ident)) {}
@@ -176,6 +263,7 @@ struct CallExpr : public Expr {
     std::string callee;
     SourceLocation calleeLocation;
     std::vector<ExprPtr> args;
+    Symbol* resolvedSymbol = nullptr;
 
     CallExpr(SourceLocation loc,
              std::string fnName,
@@ -228,6 +316,7 @@ struct ParamDecl : public AstNode {
     std::string name;
     SourceLocation nameLocation;
     TypeNodePtr type;
+    Symbol* resolvedSymbol = nullptr;
 
     ParamDecl(SourceLocation loc,
               std::string paramName,
@@ -248,6 +337,7 @@ struct VarDecl : public Decl {
     SourceLocation nameLocation;
     TypeNodePtr type;
     ExprPtr initializer; // nullable
+    Symbol* resolvedSymbol = nullptr;
 
     VarDecl(SourceLocation loc,
             std::string varName,
@@ -265,9 +355,10 @@ struct VarDecl : public Decl {
 
 struct BlockStmt : public Stmt {
     std::vector<StmtPtr> statements;
+    SourceLocation endLocation;
 
-    BlockStmt(SourceLocation loc, std::vector<StmtPtr> stmts)
-        : Stmt(std::move(loc)), statements(std::move(stmts)) {}
+    BlockStmt(SourceLocation loc, std::vector<StmtPtr> stmts, SourceLocation endLoc = {})
+        : Stmt(std::move(loc)), statements(std::move(stmts)), endLocation(std::move(endLoc)) {}
 
     void dump(std::ostream& os, int indent = 0) const override;
 };
@@ -278,6 +369,7 @@ struct FuncDecl : public Decl {
     TypeNodePtr returnType;
     std::vector<ParamDeclPtr> params;
     std::unique_ptr<BlockStmt> body; // nullptr if prototype
+    Symbol* resolvedSymbol = nullptr;
 
     FuncDecl(SourceLocation loc,
              std::string fnName,

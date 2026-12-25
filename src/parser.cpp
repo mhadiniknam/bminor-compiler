@@ -48,10 +48,10 @@ const Token& Parser::advance() {
     return previous();
 }
 
-void Parser::reportErrorAtCurrent(const std::string& message) {
+void Parser::reportErrorAtCurrent(const std::string& message, const std::string& errClass) {
     const Token& tok = peek();
     if (tok.type != TokenType::Invalid) {
-        diagnostics_.reportSyntaxError(tok.location, message);
+        diagnostics_.reportSyntaxError(tok.location, message, errClass);
     }
     if (tok.location.length > 0) {
         errorLocations_.push_back(tok.location);
@@ -63,21 +63,18 @@ bool Parser::expect(TokenType type, const std::string& message) {
         advance();
         return true;
     }
-    reportErrorAtCurrent(message + ", got '" + (isAtEnd() ? "EOF" : peek().lexeme) + "'");
+    std::string errClass = (type == TokenType::RParen || type == TokenType::RBrace ||
+                            type == TokenType::RBracket)
+                               ? "Missing closing delimiter"
+                               : "Unexpected token";
+    reportErrorAtCurrent(message + ", got '" + (isAtEnd() ? "EOF" : peek().lexeme) + "'", errClass);
     return false;
 }
 
 void Parser::synchronize() {
-    if (isAtEnd()) {
-        return;
-    }
-    if (peek().type == TokenType::Semicolon) {
-        advance();
-        return;
-    }
-    advance();
     while (!isAtEnd()) {
-        if (previous().type == TokenType::Semicolon) {
+        if (peek().type == TokenType::Semicolon) {
+            advance();
             return;
         }
         switch (peek().type) {
@@ -407,8 +404,13 @@ std::unique_ptr<BlockStmt> Parser::parseBlockStmt() {
         }
     }
 
-    expect(TokenType::RBrace, "expected '}' at end of block");
-    return std::make_unique<BlockStmt>(lbraceLoc, std::move(stmts));
+    SourceLocation endLoc = previous().location;
+    if (expect(TokenType::RBrace, "expected '}' at end of block")) {
+        endLoc = previous().location;
+    } else if (!tokens_.empty()) {
+        endLoc = peek().location;
+    }
+    return std::make_unique<BlockStmt>(lbraceLoc, std::move(stmts), endLoc);
 }
 
 StmtPtr Parser::parseExprStmt() {

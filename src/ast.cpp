@@ -8,10 +8,16 @@ void pad(std::ostream& os, int indent) {
     for (int i = 0; i < indent; ++i) os << "  ";
 }
 
-void dumpHeader(std::ostream& os, int indent, const char* name, const SourceLocation& loc, const std::string& detail = "") {
+void dumpHeader(std::ostream& os,
+                int indent,
+                const char* name,
+                const SourceLocation& loc,
+                const std::string& detail = "",
+                const std::optional<TypeInfo>& typeAnn = std::nullopt) {
     pad(os, indent);
     os << name << "(";
     if (!detail.empty()) os << detail << ", ";
+    if (typeAnn.has_value()) os << "type=" << typeAnn->toString() << ", ";
     os << "loc=" << loc.line << ":" << loc.column << ")\n";
 }
 
@@ -43,49 +49,49 @@ void TypeNode::dump(std::ostream& os, int indent) const {
 }
 
 void IntLiteralExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "IntLiteral", location, "value=" + std::to_string(value));
+    dumpHeader(os, indent, "IntLiteral", location, "value=" + std::to_string(value), typeAnnotation);
 }
 
 void BoolLiteralExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "BoolLiteral", location, std::string("value=") + (value ? "true" : "false"));
+    dumpHeader(os, indent, "BoolLiteral", location, std::string("value=") + (value ? "true" : "false"), typeAnnotation);
 }
 
 void CharLiteralExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "CharLiteral", location, "value=" + rawLexeme);
+    dumpHeader(os, indent, "CharLiteral", location, "value=" + rawLexeme, typeAnnotation);
 }
 
 void StringLiteralExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "StringLiteral", location, "value=" + rawLexeme);
+    dumpHeader(os, indent, "StringLiteral", location, "value=" + rawLexeme, typeAnnotation);
 }
 
 void IdentifierExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "Identifier", location, "name='" + name + "'");
+    dumpHeader(os, indent, "Identifier", location, "name='" + name + "'", typeAnnotation);
 }
 
 void AssignExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "AssignExpr", location);
+    dumpHeader(os, indent, "AssignExpr", location, "", typeAnnotation);
     dumpLabeled(os, indent + 1, "target", target.get());
     dumpLabeled(os, indent + 1, "value", value.get());
 }
 
 void BinaryExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "BinaryExpr", location, "op='" + op + "'");
+    dumpHeader(os, indent, "BinaryExpr", location, "op='" + op + "'", typeAnnotation);
     dumpLabeled(os, indent + 1, "left", left.get());
     dumpLabeled(os, indent + 1, "right", right.get());
 }
 
 void UnaryExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "UnaryExpr", location, "op='" + op + "'");
+    dumpHeader(os, indent, "UnaryExpr", location, "op='" + op + "'", typeAnnotation);
     if (operand) operand->dump(os, indent + 1);
 }
 
 void PostfixExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "PostfixExpr", location, "op='" + op + "'");
+    dumpHeader(os, indent, "PostfixExpr", location, "op='" + op + "'", typeAnnotation);
     if (operand) operand->dump(os, indent + 1);
 }
 
 void CallExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "CallExpr", calleeLocation, "callee='" + callee + "'");
+    dumpHeader(os, indent, "CallExpr", calleeLocation, "callee='" + callee + "'", typeAnnotation);
     for (size_t i = 0; i < args.size(); ++i) {
         if (!args[i]) continue;
         pad(os, indent + 1);
@@ -95,13 +101,13 @@ void CallExpr::dump(std::ostream& os, int indent) const {
 }
 
 void IndexExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "IndexExpr", location);
+    dumpHeader(os, indent, "IndexExpr", location, "", typeAnnotation);
     dumpLabeled(os, indent + 1, "array", array.get());
     dumpLabeled(os, indent + 1, "index", index.get());
 }
 
 void ArrayInitExpr::dump(std::ostream& os, int indent) const {
-    dumpHeader(os, indent, "ArrayInitExpr", location);
+    dumpHeader(os, indent, "ArrayInitExpr", location, "", typeAnnotation);
     for (size_t i = 0; i < elements.size(); ++i) {
         if (!elements[i]) continue;
         pad(os, indent + 1);

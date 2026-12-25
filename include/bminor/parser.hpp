@@ -35,7 +35,8 @@ private:
     const Token& advance();
 
     bool expect(TokenType type, const std::string& message);
-    void reportErrorAtCurrent(const std::string& message);
+    void reportErrorAtCurrent(const std::string& message,
+                              const std::string& errClass = "Unexpected token");
     void synchronize();
     void synchronizeTopLevel();
 
